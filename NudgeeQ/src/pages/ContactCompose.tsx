@@ -1,11 +1,9 @@
 // src/pages/ContactCompose.tsx
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { memo, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useApp } from "../app/store";
 import { useEventStream, type PushMessage } from "../features/inbox/useEventStream";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
-const API = API_BASE.endsWith("/api") ? API_BASE : `${API_BASE}/api`;
+import { apiJson } from "../lib/api";
 
 type Peer = {
   id: string;
@@ -64,6 +62,8 @@ export default function ContactCompose() {
   const [errMsgs, setErrMsgs] = useState("");
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const requests = useMemo(() => msgs.filter((m) => m.kind === "request"), [msgs]);
+  const responsesByReqId = useMemo(() => buildResponseMap(msgs), [msgs]);
 
   /* ---------- load peer info ---------- */
   useEffect(() => {
@@ -77,11 +77,7 @@ export default function ContactCompose() {
       try {
         setLoadingPeer(true);
         setErrPeer("");
-        const res = await fetch(`${API}/roles/${encodeURIComponent(peerId)}`, {
-          headers: { Accept: "application/json" },
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
+        const data = await apiJson<Record<string, unknown>>(`/roles/${encodeURIComponent(peerId)}`);
         if (!stop) {
           const info: Peer = {
             id: String(data.id),
@@ -121,19 +117,10 @@ export default function ContactCompose() {
 
     setLoadingMsgs(true);
     try {
-      const [sentRes, recvRes] = await Promise.all([
-        fetch(`${API}/roles/${encodeURIComponent(myId)}/messages/sent?limit=200`, {
-          headers: { Accept: "application/json" },
-        }),
-        fetch(`${API}/roles/${encodeURIComponent(myId)}/messages/received?limit=200`, {
-          headers: { Accept: "application/json" },
-        }),
+      const [sentJson, recvJson] = await Promise.all([
+        apiJson(`/roles/${encodeURIComponent(myId)}/messages/sent?limit=200`),
+        apiJson(`/roles/${encodeURIComponent(myId)}/messages/received?limit=200`),
       ]);
-      if (!sentRes.ok) throw new Error(`HTTP ${sentRes.status} (sent)`);
-      if (!recvRes.ok) throw new Error(`HTTP ${recvRes.status} (received)`);
-
-      const sentJson = await sentRes.json();
-      const recvJson = await recvRes.json();
 
       // 兼容 {items:[...]} / {data:[...]} / 直接数组
       const sentRaw = asArray<any>(sentJson);
@@ -242,25 +229,17 @@ export default function ContactCompose() {
     const text = input.trim();
     setSending(true);
     try {
-      const res = await fetch(`${API}/messages`, {
+      const created = await apiJson<{ id?: string | number }>("/messages", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fromRoleId: myId,
           toRoleId: peerId,
           text,
           kind: "request",
         }),
-      });
-
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        const reason = j?.error ? ` - ${j.error}` : "";
-        throw new Error(`HTTP ${res.status}${reason}`);
-      }
-
-      const idJson = await res.json().catch(() => ({}));
-      const newId = idJson?.id ?? `${Date.now()}`;
+      }, {});
+      const newId = created?.id ?? `${Date.now()}`;
 
       setMsgs((prev) =>
         dedupeById(
@@ -377,8 +356,8 @@ export default function ContactCompose() {
         >
           <ChatThread
             myId={myId}
-            requests={msgs.filter((m) => m.kind === "request")}
-            responsesByReqId={buildResponseMap(msgs)}
+            requests={requests}
+            responsesByReqId={responsesByReqId}
             loading={loadingMsgs}
             error={errMsgs || (!myId || !peerId ? "Sign in and select a contact to view." : "")}
           />
@@ -409,7 +388,7 @@ export default function ContactCompose() {
 
 /* ---------------- components ---------------- */
 
-function ChatThread({
+const ChatThread = memo(function ChatThread({
   myId,
   requests,
   responsesByReqId,
@@ -428,7 +407,7 @@ function ChatThread({
     const el = scrollerRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight + 1000;
-  }, [requests, responsesByReqId]);
+  }, [requests, responsesByReqId, loading, error]);
 
   if (loading) return <div className="p-4 opacity-85">Loading conversation…</div>;
   if (error) return <div className="p-4 text-red-200">{error}</div>;
@@ -470,7 +449,7 @@ function ChatThread({
       })}
     </div>
   );
-}
+});
 
 /* ---------------- helpers ---------------- */
 

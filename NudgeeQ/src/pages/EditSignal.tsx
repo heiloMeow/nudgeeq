@@ -4,9 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useApp } from "../app/store";
 import { fetchMyRoleDetail, ensureAvatar } from "./userFlowApi";
 import type { UserEditState } from "./userFlowTypes";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
-const API = API_BASE.endsWith("/api") ? API_BASE : `${API_BASE}/api`;
+import { apiRequest } from "../lib/api";
 
 type SignalSide = "left" | "right";
 type SignalItem = { id: string; text: string; x: number; y: number; side: SignalSide };
@@ -205,12 +203,11 @@ export default function EditSignal() {
         signals: textSignals,
       };
 
-      const res = await fetch(`${API}/roles/${encodeURIComponent(user.id)}`, {
+      await apiRequest(`/roles/${encodeURIComponent(user.id)}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
       nav("/nearby", { replace: true, state: { tableId } });
     } catch (e: unknown) {

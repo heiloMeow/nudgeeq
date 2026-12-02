@@ -1,8 +1,7 @@
 ﻿// src/pages/SeatSelect.tsx
-import { useEffect, useMemo,useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000/api";
+import { apiJson } from "../lib/api";
 
 type SeatOcc =
   | null
@@ -18,25 +17,23 @@ export default function SeatSelect() {
   const { state } = useLocation() as { state?: { tableId?: string } };
   const tableId = state?.tableId ?? null;
 
-  // 娌℃湁 tableId 鍒欓€€鍥?
+  // 缺少桌号时返回选桌页面。
   useEffect(() => {
     if (!tableId) nav("/table", { replace: true });
   }, [tableId, nav]);
 
   const [picked, setPicked] = useState<string | null>(null);
-  const [seats, setSeats] = useState<SeatOcc[] | null>(null); // 闀垮害 6
+  const [seats, setSeats] = useState<SeatOcc[] | null>(null);
   const [err, setErr] = useState<string>("");
 
-  // 鍒濇鍔犺浇锛氭嬁鍗犵敤璇︽儏锛堝惈澶村儚锛?
+  // 首次加载座位详情和头像。
   useEffect(() => {
     if (!tableId) return;
     let aborted = false;
     (async () => {
       try {
         setErr("");
-        const res = await fetch(`${API_BASE}/tables/${encodeURIComponent(tableId)}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as { id: string; seats: SeatOcc[] };
+        const data = await apiJson<{ seats: SeatOcc[] }>(`/tables/${encodeURIComponent(tableId)}`);
         if (!aborted) setSeats(normalizeSeats(data.seats));
       } catch (e: any) {
         if (!aborted) setErr(e?.message ?? "Load failed");
@@ -45,30 +42,30 @@ export default function SeatSelect() {
     return () => { aborted = true; };
   }, [tableId]);
 
-  // 杞婚噺杞鍗犵敤锛堝彧鎷夊竷灏旀暟缁勶紝鍑忓皯娴侀噺锛?
+  // 轮询时只读取座位是否被占用。
   useEffect(() => {
     if (!tableId) return;
     const t = setInterval(async () => {
       try {
-        const r = await fetch(`${API_BASE}/tables/${encodeURIComponent(tableId)}/availability`);
-        if (!r.ok) return;
-        const data = (await r.json()) as { taken: boolean[] };
+        const data = await apiJson<{ taken: boolean[] }>(`/tables/${encodeURIComponent(tableId)}/availability`);
         setSeats((prev) => {
           if (!prev || prev.length !== 6) return prev;
-          // 浠呮洿鏂板崰鐢ㄥ竷灏旓紝涓嶈鐩栧凡鏈夊ご鍍忎俊鎭紙澶村儚浠呭垵娆″姞杞借幏鍙栵級
+          // 仍被占用的座位保留已有头像。
           const next = [...prev];
           for (let i = 0; i < 6; i++) {
             const isTaken = !!data.taken[i];
             if (isTaken && next[i] === null) {
-              // 鏍囪涓哄尶鍚嶅崰鐢紙濡傛灉涔嬪墠娌″ご鍍忥級
+              // 新占用的座位使用默认头像。
               next[i] = { id: "?", name: "Taken", avatar: "/avatars/white-normal.png", signals: [] };
             }
             if (!isTaken) next[i] = null;
           }
           return next;
         });
-      } catch {}
-    }, 4000); // 4s 涓€娆?
+      } catch {
+        // 暂时保留上一次结果，等下一轮轮询。
+      }
+    }, 4000);
     return () => clearInterval(t);
   }, [tableId]);
 
@@ -93,16 +90,15 @@ export default function SeatSelect() {
         bg-[radial-gradient(62%_70%_at_60%_0%,theme(colors.brand.300/.95),rgba(20,16,24,.92))]
       "
     >
-      {/* 鑳屾櫙缁嗙汗 */}
+      {/* 背景纹理 */}
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 opacity-[.12]
                    bg-[repeating-linear-gradient(125deg,rgba(255,255,255,.4)_0_2px,transparent_2px_6px)]"
       />
 
-      {/* 椤堕儴鍝佺墝涓庢爣棰?*/}
       <header className="px-7 py-6 relative z-10">
-        <span className="tracking-wider font-semibold text-lg/none opacity-90">NudgeeQ 路 Admin</span>
+        <span className="tracking-wider font-semibold text-lg/none opacity-90">NudgeeQ · Admin</span>
       </header>
 
       <section className="px-4 relative z-10">
@@ -110,7 +106,7 @@ export default function SeatSelect() {
         <h1 className="text-center font-display text-[clamp(28px,5vw,48px)]">Select Your Seat</h1>
       </section>
 
-      {/* 妗屽瓙鍗＄墖 */}
+      {/* 桌位卡片 */}
       <section className="grow grid place-items-center px-4 pb-24 relative z-10">
         <div
           className="
@@ -119,16 +115,15 @@ export default function SeatSelect() {
             shadow-[0_25px_80px_rgba(0,0,0,.45)] relative
           "
         >
-          {/* 閿欒鎬?*/}
           {err && (
             <div className="text-center text-red-200 mb-4">
               Failed to load: {err}
             </div>
           )}
 
-          {/* 涓棿缁嗛暱鐭╁舰妗?+ 澶栦晶搴т綅锛堝厔寮熻妭鐐癸級 */}
+          {/* 桌面及两侧座位 */}
           <div className="relative mx-auto w-full max-w-[920px] h-[180px] sm:h-[190px] md:h-[210px]">
-            {/* 宸︿晶涓夊骇浣嶏紙鍦ㄧ煩褰㈠渚э級 */}
+            {/* 左侧三个座位 */}
             <div className="absolute -left-[56px] top-6 bottom-6 flex flex-col items-center justify-center gap-10 sm:gap-12 md:gap-14">
               {leftIds.map((id) => (
                 <SeatNode
@@ -141,14 +136,13 @@ export default function SeatSelect() {
               ))}
             </div>
 
-            {/* 缁嗛暱鐭╁舰妗岄潰鏈綋锛堝眳涓級 */}
             <div
               className="
                 h-full rounded-[16px] bg-white/6 border border-white/20 overflow-visible
                 shadow-[inset_0_1px_0_rgba(255,255,255,.25)] relative
               "
             >
-              {/* 鍙繚鐣欏眳涓殑 #妗屽彿姘村嵃 */}
+              {/* 桌号水印 */}
               <div className="pointer-events-none absolute inset-0 grid place-items-center">
                 <span className="font-display text-[56px] md:text-[64px] text-white/12 select-none">
                   #{tableId ?? "?"}
@@ -156,7 +150,7 @@ export default function SeatSelect() {
               </div>
             </div>
 
-            {/* 鍙充晶涓夊骇浣嶏紙鍦ㄧ煩褰㈠渚э級 */}
+            {/* 右侧三个座位 */}
             <div className="absolute -right-[56px] top-6 bottom-6 flex flex-col items-center justify-center gap-10 sm:gap-12 md:gap-14">
               {rightIds.map((id) => (
                 <SeatNode
@@ -182,7 +176,6 @@ export default function SeatSelect() {
         </button>
       </section>
 
-      {/* 鍙充笅瑙掕繑鍥?*/}
       <button
         onClick={() => nav(-1)}
         className="
@@ -192,17 +185,15 @@ export default function SeatSelect() {
         "
         aria-label="Back"
       >
-        鈫?Back
+        ← Back
       </button>
     </main>
   );
 }
 
-/* ------- 瀛愮粍浠?------- */
-
 function SeatNode({
   id,
-  occ,      // 鍗犵敤涓哄璞★紝绌轰綅涓?null
+  occ,
   active,
   onPick,
 }: {
@@ -214,7 +205,6 @@ function SeatNode({
   const isTaken = !!occ;
 
   if (isTaken) {
-    // 鍗犵敤锛氭樉绀哄ご鍍忥紝涓嶅彲鐐?
     return (
       <div
         title={`${occ?.name ?? "Taken"}`}
@@ -231,7 +221,6 @@ function SeatNode({
     );
   }
 
-  // 绌轰綅锛氬彲閫夋嫨
   return (
     <button
       onClick={onPick}
@@ -251,7 +240,6 @@ function SeatNode({
   );
 }
 
-/* ------- 宸ュ叿 ------- */
 function normalizeSeats(a: SeatOcc[] | undefined | null): SeatOcc[] {
   const arr = Array.isArray(a) ? [...a] : [];
   while (arr.length < 6) arr.push(null);

@@ -2,9 +2,7 @@
 import { useEffect, useMemo, useRef, useState, useLayoutEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useApp } from "../app/store";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
-const API = API_BASE.endsWith("/api") ? API_BASE : `${API_BASE}/api`;
+import { ApiError, apiJson, apiRequest } from "../lib/api";
 
 /** Normalized (percentage-based) signal used by the final stage. */
 type NormalizedSignal = { id: string; text: string; nx: number; ny: number };
@@ -95,48 +93,35 @@ export default function Finalize() {
         signals: signals.map((s) => s.text),
       };
 
-      let res: Response;
-
+      const request = {
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      };
       if (draftUser) {
-        // Create new role
-        res = await fetch(`${API}/roles`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify(payload),
-        });
-      } else {
-        // Update existing role (profile/signals/seat move)
-        res = await fetch(`${API}/roles/${encodeURIComponent(user!.id)}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify(payload),
-        });
-      }
-
-      if (res.status === 409) {
-        setErr("This seat was taken just now. Please pick another seat.");
-        nav("/seat", { replace: true, state: { tableId } });
-        return;
-      }
-      if (res.status === 404) {
-        setErr("Table not found. Please re-select your table.");
-        nav("/table", { replace: true });
-        return;
-      }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-      // IMPORTANT: when creating, persist the server-generated id for later (messaging etc.).
-      if (draftUser) {
-        const data = (await res.json().catch(() => ({}))) as { id?: string | number };
+        const data = await apiJson<{ id?: string | number }>("/roles", { ...request, method: "POST" }, {});
         if (!data?.id) throw new Error("Missing server role id");
-        // If your store's commitUser signature differs, update the store accordingly.
         commitUser({ id: String(data.id), name: who.name });
+      } else {
+        await apiRequest(`/roles/${encodeURIComponent(who.id)}`, {
+          ...request,
+          method: "PATCH",
+        });
       }
 
       // Go to Nearby with the current table id for highlighting.
       nav("/nearby", { replace: true, state: { tableId } });
-    } catch (e: any) {
-      setErr(e?.message ?? "Submit failed");
+    } catch (e: unknown) {
+      if (e instanceof ApiError && e.status === 409) {
+        setErr("This seat was taken just now. Please pick another seat.");
+        nav("/seat", { replace: true, state: { tableId } });
+        return;
+      }
+      if (e instanceof ApiError && e.status === 404) {
+        setErr("Table not found. Please re-select your table.");
+        nav("/table", { replace: true });
+        return;
+      }
+      setErr(e instanceof Error ? e.message : "Submit failed");
     } finally {
       setLoading(false);
     }

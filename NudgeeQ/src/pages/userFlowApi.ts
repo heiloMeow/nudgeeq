@@ -1,12 +1,7 @@
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
-const API = API_BASE.endsWith("/api") ? API_BASE : `${API_BASE}/api`;
+import { apiJson } from "../lib/api";
 
 export async function fetchMyRoleDetail(userId: string) {
-  const res = await fetch(`${API}/roles/${encodeURIComponent(userId)}`, {
-    headers: { Accept: "application/json" },
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const info = await res.json();
+  const info = await apiJson<Record<string, unknown>>(`/roles/${encodeURIComponent(userId)}`);
   const rawSignals: unknown[] = Array.isArray(info?.signals) ? info.signals : [];
   return {
     id: String(info?.id ?? userId),

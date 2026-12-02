@@ -2,11 +2,9 @@
 import { useEffect, useMemo, useRef, useState, useLayoutEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useApp } from "../app/store";
+import { ApiError, apiJson } from "../lib/api";
 import { fetchMyRoleDetail, ensureAvatar } from "./userFlowApi";
 import type { UserEditState } from "./userFlowTypes";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
-const API = API_BASE.endsWith("/api") ? API_BASE : `${API_BASE}/api`;
 
 type NormalizedSignal = { id: string; text: string; nx: number; ny: number };
 type PixelSignal = { id: string; text: string; x: number; y: number };
@@ -131,23 +129,11 @@ export default function UserFinalize() {
         signals: signals.map((s) => s.text),
       };
 
-      const createRes = await fetch(`${API}/roles`, {
+      const created = await apiJson<{ id?: string | number }>("/roles", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
-      });
-
-      if (createRes.status === 409) {
-        setError("This seat was just claimed. Please contact an admin to resolve.");
-        return;
-      }
-      if (createRes.status === 404) {
-        setError("Table not found. Please contact an admin.");
-        return;
-      }
-      if (!createRes.ok) throw new Error(`HTTP ${createRes.status}`);
-
-      const created = (await createRes.json().catch(() => ({}))) as { id?: string | number };
+      }, {});
       const newId = created?.id ? String(created.id) : "";
       if (!newId) throw new Error("Missing role id from server");
 
@@ -155,6 +141,14 @@ export default function UserFinalize() {
       setDraftUser(undefined);
       nav("/nearby", { replace: true, state: { tableId: context.tableId } });
     } catch (e: unknown) {
+      if (e instanceof ApiError && e.status === 409) {
+        setError("This seat was just claimed. Please contact an admin to resolve.");
+        return;
+      }
+      if (e instanceof ApiError && e.status === 404) {
+        setError("Table not found. Please contact an admin.");
+        return;
+      }
       const message = e instanceof Error ? e.message : "Failed to update role.";
       setError(message);
     } finally {

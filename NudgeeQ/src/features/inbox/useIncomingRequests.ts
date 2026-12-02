@@ -1,7 +1,6 @@
 // src/features/inbox/useIncomingRequests.ts
 import { useEffect, useRef } from "react";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
+import { apiJson } from "../../lib/api";
 
 export type IncomingItem = {
   id: string;
@@ -50,7 +49,7 @@ export function useIncomingRequests(
   useEffect(() => {
     // 没有我的角色 id，直接停
     if (!myRoleId) return;
-    const roleId = myRoleId; 
+    const inboxPath = `/roles/${encodeURIComponent(myRoleId)}/messages/received` as const;
     runningRef.current = true;
     backoffRef.current = intervalBase; // 重置退避
     // 每次角色切换都重置游标，避免串号
@@ -88,15 +87,11 @@ export function useIncomingRequests(
         const ac = new AbortController();
         abortRef.current = ac;
 
-        const url = new URL(
-          `${API_BASE}/roles/${encodeURIComponent(roleId)}/messages/received`
+        const query = new URLSearchParams({ limit: "1" });
+        if (lastCursorRef.current) query.set("cursor", lastCursorRef.current);
+        const data = await apiJson<{ items: IncomingItem[]; nextCursor?: string }>(
+          `${inboxPath}?${query}`, { signal: ac.signal }
         );
-        url.searchParams.set("limit", "1");
-        if (lastCursorRef.current) url.searchParams.set("cursor", lastCursorRef.current);
-
-        const res = await fetch(url.toString(), { signal: ac.signal });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data: { items: IncomingItem[]; nextCursor?: string } = await res.json();
 
         // 有新数据：触发回调，并推进游标到“最新”的下一条
         if (Array.isArray(data.items) && data.items.length) {
@@ -127,17 +122,12 @@ export function useIncomingRequests(
         const ac = new AbortController();
         abortRef.current = ac;
 
-        const url = new URL(
-          `${API_BASE}/roles/${encodeURIComponent(roleId)}/messages/received`
+        const data = await apiJson<{ items: IncomingItem[] }>(
+          `${inboxPath}?limit=1`, { signal: ac.signal }
         );
-        url.searchParams.set("limit", "1");
-        const res = await fetch(url.toString(), { signal: ac.signal });
-        if (res.ok) {
-          const data: { items: IncomingItem[] } = await res.json();
-          if (Array.isArray(data.items) && data.items.length) {
-            const newest = data.items[0];
-            lastCursorRef.current = `${newest.createdAt}_${newest.id}`;
-          }
+        if (Array.isArray(data.items) && data.items.length) {
+          const newest = data.items[0];
+          lastCursorRef.current = `${newest.createdAt}_${newest.id}`;
         }
       } catch {
         /* 静默，等定时器下一轮 */

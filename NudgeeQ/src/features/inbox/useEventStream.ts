@@ -1,5 +1,6 @@
 // src/features/inbox/useEventStream.ts
 import { useEffect, useRef } from "react";
+import { apiUrl } from "../../lib/api";
 
 export type PushMessage = {
   id: string;
@@ -16,17 +17,48 @@ export type PushMessage = {
   fromSeatId?: number | string;
 };
 
-// Resolve SSE base URL:
-// 1) prefer VITE_SSE_URL (e.g., "/api/events")
-// 2) else derive from VITE_API_BASE_URL by appending "/events" (if it ends with /api) or "/api/events"
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? window.location.origin;
-const SSE_BASE =
-  import.meta.env.VITE_SSE_URL ??
-  (API_BASE.endsWith("/api") ? `${API_BASE}/events` : `${API_BASE}/api/events`);
+type Listener = (message: PushMessage) => void;
+
+type Stream = {
+  source: EventSource;
+  listeners: Set<Listener>;
+};
+
+const streams = new Map<string, Stream>();
+
+function openStream(roleId: string): Stream {
+  const base = import.meta.env.VITE_SSE_URL ?? apiUrl("/events", window.location.origin);
+  const url = new URL(base, window.location.href);
+  url.searchParams.set("roleId", roleId);
+  const source = new EventSource(url.toString());
+  const listeners = new Set<Listener>();
+
+  source.onmessage = (event) => {
+    let message: PushMessage;
+    try {
+      message = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    if (!message || typeof message !== "object") return;
+
+    for (const listener of listeners) {
+      try {
+        listener(message);
+      } catch (error) {
+        console.error("SSE message listener failed", error);
+      }
+    }
+  };
+
+  const stream = { source, listeners };
+  streams.set(roleId, stream);
+  return stream;
+}
 
 export function useEventStream(
   roleId: string | undefined,
-  onMessage: (m: PushMessage) => void
+  onMessage: Listener
 ) {
   // keep a stable callback without re-opening the stream
   const onMessageRef = useRef(onMessage);
@@ -37,36 +69,23 @@ export function useEventStream(
   useEffect(() => {
     if (!roleId) return;
 
-    const url = `${SSE_BASE}?roleId=${encodeURIComponent(roleId)}`;
-    let es: EventSource | null = null;
-
+    let stream: Stream;
     try {
-      // If you need cookies across origins, use: new EventSource(url, { withCredentials: true })
-      es = new EventSource(url);
+      stream = streams.get(roleId) ?? openStream(roleId);
     } catch {
       return;
     }
 
-    const handleMessage = (ev: MessageEvent) => {
-      try {
-        const data = JSON.parse(ev.data) as PushMessage;
-        onMessageRef.current?.(data);
-      } catch {
-        // ignore malformed frames
-      }
-    };
-
-    es.addEventListener("message", handleMessage);
-    es.addEventListener("ping", () => {
-      // keepalive
-    });
-    es.addEventListener("error", () => {
-      // let the browser auto-reconnect; server can send "retry:" to tune backoff
-    });
+    const listener: Listener = (message) => onMessageRef.current(message);
+    stream.listeners.add(listener);
 
     return () => {
-      es?.removeEventListener("message", handleMessage);
-      es?.close();
+      stream.listeners.delete(listener);
+      if (stream.listeners.size === 0) {
+        stream.source.onmessage = null;
+        stream.source.close();
+        streams.delete(roleId);
+      }
     };
   }, [roleId]);
 }

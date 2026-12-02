@@ -3,14 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApp } from "../app/store";
-
-/**
- * API:
- *   GET  {API}/roles?search=xx   -> RoleSummary[]
- *   POST {API}/roles             -> only used by Finalize, not here
- */
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
-const API = API_BASE.endsWith("/api") ? API_BASE : `${API_BASE}/api`;
+import { apiJson } from "../lib/api";
 
 type RoleSummary = { id: string; name: string };
 
@@ -36,13 +29,8 @@ export default function RoleSelect() {
     // try to fetch tableId for highlighting in Nearby
     let tableId: string | undefined;
     try {
-      const res = await fetch(`${API}/roles/${encodeURIComponent(role.id)}`, {
-        headers: { Accept: "application/json" },
-      });
-      if (res.ok) {
-        const info = await res.json();
-        if (info?.tableId) tableId = String(info.tableId);
-      }
+      const info = await apiJson<{ tableId?: string | number }>(`/roles/${encodeURIComponent(role.id)}`);
+      if (info?.tableId) tableId = String(info.tableId);
     } catch {
       // ignore; still navigate
     }
@@ -150,14 +138,11 @@ function RolePicker({
       try {
         setLoading(true);
         setErr("");
-        const url =
-          q.trim().length > 0
-            ? `${API}/roles?search=${encodeURIComponent(q.trim())}`
-            : `${API}/roles`;
-        const res = await fetch(url, { headers: { Accept: "application/json" } });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as RoleSummary[] | { items: RoleSummary[] };
-        const items = Array.isArray(data) ? data : (data as any).items ?? [];
+        const search = q.trim();
+        const data = await apiJson<RoleSummary[] | { items: RoleSummary[] }>(
+          search ? `/roles?search=${encodeURIComponent(search)}` : "/roles"
+        );
+        const items = Array.isArray(data) ? data : data.items ?? [];
         if (alive) setList(items.slice(0, 20));
       } catch (e: any) {
         if (alive) setErr(e?.message ?? "Failed to fetch");

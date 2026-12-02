@@ -1,8 +1,7 @@
 ﻿// src/pages/TableSelect.tsx
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000/api";
+import { apiJson } from "../lib/api";
 
 type TableBrief = { id: string | number };
 
@@ -17,11 +16,8 @@ export default function TableSelect() {
     try {
       setErr("");
       setLoading(true);
-      // 杩欓噷鐢?limit=60 鎷夸竴鎵癸紱鍚庣鏃?near 鍙傛暟鏃朵細鎸夐粯璁ら『搴忚繑鍥炲墠 N 涓?
-      const res = await fetch(`${API_BASE}/tables?limit=60`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as Array<{ id: string | number }>;
-      // 鍙 id锛涘悗缁€夊骇鍐嶆寜 /tables/:id 鎷垮崰鐢ㄨ鎯?
+      // 按默认顺序加载前 60 张桌子，选座时再读取占用详情。
+      const data = await apiJson<TableBrief[]>("/tables?limit=60");
       const list = data.map(d => ({ id: d.id }));
       setTables(list);
     } catch (e: any) {
@@ -37,7 +33,7 @@ export default function TableSelect() {
 
   const goNext = () => {
     if (!picked) return;
-    nav("/seat", { state: { tableId: picked } }); // 浼犵粰 Step 2
+    nav("/seat", { state: { tableId: picked } });
   };
 
   return (
@@ -47,33 +43,32 @@ export default function TableSelect() {
         bg-[radial-gradient(62%_70%_at_60%_0%,theme(colors.brand.300/.95),rgba(20,16,24,.92))]
       "
     >
-      {/* 鑳屾櫙缁嗙汗 */}
+      {/* 背景纹理 */}
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 opacity-[.12]
                    bg-[repeating-linear-gradient(125deg,rgba(255,255,255,.4)_0_2px,transparent_2px_6px)]"
       />
 
-      {/* 椤堕儴鍝佺墝 */}
+      {/* 顶部品牌 */}
       <header className="px-7 py-6 relative z-10 flex items-center gap-3">
-        <span className="tracking-wider font-semibold text-lg/none opacity-90">NudgeeQ 路 Admin</span>
+        <span className="tracking-wider font-semibold text-lg/none opacity-90">NudgeeQ · Admin</span>
         <button
           onClick={() => nav(-1)}
           className="ml-auto rounded-full border border-white/30 bg-white/10 backdrop-blur px-3 py-1.5 text-sm hover:bg-white/15"
           aria-label="Back"
         >
-          鈫?Back
+          ← Back
         </button>
       </header>
 
-      {/* 鏍囬 */}
       <section className="px-4 relative z-10">
         <h2 className="text-center font-display text-[clamp(22px,3.8vw,34px)] opacity-95">Step 1</h2>
         <h1 className="text-center font-display text-[clamp(28px,5vw,48px)]">Select Your Table</h1>
         <p className="text-center text-white/80 mt-1">Pick a table to continue to seat selection.</p>
       </section>
 
-      {/* 妗屽瓙鍗＄墖 */}
+      {/* 桌位卡片 */}
       <section className="grow grid place-items-center px-4 pb-24 relative z-10">
         <div
           className="
@@ -85,13 +80,12 @@ export default function TableSelect() {
           role="group"
           aria-label="Tables"
         >
-          {/* 鍗佸瓧鍒嗗壊绾匡紙瑁呴グ锛?*/}
+          {/* 十字装饰线 */}
           <div className="absolute inset-8 pointer-events-none">
             <div className="absolute left-1/2 top-0 bottom-0 w-px bg-white/20" />
             <div className="absolute top-1/2 left-0 right-0 h-px bg-white/20" />
           </div>
 
-          {/* 鍐呭鍖?*/}
           {loading ? (
             <DotSkeleton />
           ) : err ? (
@@ -176,7 +170,7 @@ function TableDot({
   );
 }
 
-/* Skeleton 鍗犱綅锛堝姞杞芥椂鐨勮櫄褰卞渾鐐癸級 */
+/* 加载时的圆形占位 */
 function DotSkeleton() {
   const ph = new Array(8).fill(0);
   return (

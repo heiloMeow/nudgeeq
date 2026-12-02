@@ -1,12 +1,10 @@
 // src/features/inbox/IncomingRequestGate.tsx
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "../../app/store";
+import { apiJson, apiRequest } from "../../lib/api";
 import { useEventStream, type PushMessage } from "./useEventStream";
 import { IncomingModal } from "./IncomingModal";
 import { useToasts } from "./Toasts";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
-const API = API_BASE.endsWith("/api") ? API_BASE : `${API_BASE}/api`;
 
 const REPLY_SORRY = "Sorry, I can’t help right now.";
 const REPLY_SURE  = "Sure.";
@@ -31,6 +29,15 @@ type RoleMeta = {
   name: string;
   tableId?: string;
   seatId?: number;
+};
+
+type RoleMetaResponse = {
+  name?: unknown;
+  tableId?: unknown;
+  tableID?: unknown;
+  table?: { id?: unknown };
+  seatId?: unknown;
+  seat?: { id?: unknown };
 };
 
 export default function IncomingRequestGate() {
@@ -84,11 +91,7 @@ export default function IncomingRequestGate() {
       roleFetchPendingRef.current.add(id);
       (async () => {
         try {
-          const res = await fetch(`${API}/roles/${encodeURIComponent(id)}`, {
-            headers: { Accept: "application/json" },
-          });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const data = await res.json();
+          const data = await apiJson<RoleMetaResponse>(`/roles/${encodeURIComponent(id)}`);
 
           const info: RoleMeta = {
             id,
@@ -151,19 +154,10 @@ export default function IncomingRequestGate() {
       try {
         const last = getLastSeen(myRoleId);
 
-        const [recvRes, sentRes] = await Promise.all([
-          fetch(`${API}/roles/${encodeURIComponent(myRoleId)}/messages/received?limit=200`, {
-            headers: { Accept: "application/json" },
-          }),
-          fetch(`${API}/roles/${encodeURIComponent(myRoleId)}/messages/sent?limit=200`, {
-            headers: { Accept: "application/json" },
-          }),
+        const [recvJson, sentJson] = await Promise.all([
+          apiJson(`/roles/${encodeURIComponent(myRoleId)}/messages/received?limit=200`),
+          apiJson(`/roles/${encodeURIComponent(myRoleId)}/messages/sent?limit=200`),
         ]);
-        if (!recvRes.ok) throw new Error(`HTTP ${recvRes.status} (received)`);
-        if (!sentRes.ok) throw new Error(`HTTP ${sentRes.status} (sent)`);
-
-        const recvJson = await recvRes.json();
-        const sentJson = await sentRes.json();
 
         const recv: AnyMsg[] = asArray(recvJson).map((m: any) => normalizeReceived(m, myRoleId));
         const sent: AnyMsg[] = asArray(sentJson).map((m: any) => normalizeSent(m, myRoleId));
@@ -209,9 +203,9 @@ export default function IncomingRequestGate() {
     if (!myRoleId || sending) return;
     setSending(true);
     try {
-      const res = await fetch(`${API}/messages`, {
+      await apiRequest("/messages", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fromRoleId: myRoleId,
           toRoleId,
@@ -220,11 +214,6 @@ export default function IncomingRequestGate() {
           inReplyTo,
         }),
       });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        const reason = j?.error ? ` - ${j.error}` : "";
-        throw new Error(`HTTP ${res.status}${reason}`);
-      }
       setQueue((q) => q.slice(1));
       bumpLastSeen(myRoleId, createdAt ?? new Date().toISOString());
     } catch (e: any) {

@@ -3,9 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useApp } from "../app/store";
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
-const API = API_BASE.endsWith("/api") ? API_BASE : `${API_BASE}/api`;
+import { ApiError, apiJson, apiRequest } from "../lib/api";
 
 type Occupant = {
   id: string;
@@ -27,6 +25,12 @@ type MyRoleDetail = {
   seatId?: number;
   signals?: string[];
   createdAt?: string;
+};
+
+type SignalSearchRow = {
+  role?: { id?: string | number } | string;
+  roleId?: string | number;
+  id?: string | number;
 };
 
 export default function NearbyTables() {
@@ -63,10 +67,7 @@ export default function NearbyTables() {
   async function fetchNearbyTables() {
     try {
       setError(""); setLoading(true);
-      const url = `${API}/tables?near=${encodeURIComponent(currentTableId)}&limit=5`;
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data: TableData[] = await res.json();
+      const data = await apiJson<TableData[]>(`/tables?near=${encodeURIComponent(currentTableId)}&limit=5`);
 
       // 桌号升序
       data.sort((a, b) => {
@@ -90,9 +91,7 @@ export default function NearbyTables() {
     (async () => {
       if (!myId) { setMyAvatar("/avatars/white-smile.png"); return; }
       try {
-        const res = await fetch(`${API}/roles/${encodeURIComponent(myId)}`, { headers: { Accept: "application/json" }});
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const j = await res.json();
+        const j = await apiJson<{ avatar?: string }>(`/roles/${encodeURIComponent(myId)}`);
         if (!stop) setMyAvatar(ensureAvatar(String(j.avatar ?? "")));
       } catch { if (!stop) setMyAvatar("/avatars/white-smile.png"); }
     })();
@@ -106,9 +105,7 @@ export default function NearbyTables() {
       const q = query.trim();
       if (!q) { if (!stopped) setHitIds(new Set()); return; }
       try {
-        const res = await fetch(`${API}/search/signals?q=${encodeURIComponent(q)}&limit=50`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const rows: Array<any> = await res.json();
+        const rows = await apiJson<SignalSearchRow[]>(`/search/signals?q=${encodeURIComponent(q)}&limit=50`);
         const ids = new Set<string>();
         for (const r of rows) {
           const id =
@@ -135,9 +132,7 @@ export default function NearbyTables() {
     (async () => {
       try {
         setProfileLoading(true); setProfileErr("");
-        const res = await fetch(`${API}/roles/${encodeURIComponent(myId)}`, { headers: { Accept: "application/json" }});
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const j = (await res.json()) as MyRoleDetail;
+        const j = await apiJson<MyRoleDetail>(`/roles/${encodeURIComponent(myId)}`);
         setMeDetail({
           id: j.id, name: j.name, avatar: ensureAvatar(j.avatar),
           tableId: j.tableId ? String(j.tableId) : undefined,
@@ -152,14 +147,11 @@ export default function NearbyTables() {
     if (!myId) return;
     const name = newName.trim(); if (!name) return;
     try {
-      const res = await fetch(`${API}/roles/${encodeURIComponent(myId)}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ name })
+      await apiRequest(`/roles/${encodeURIComponent(myId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
       });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        const r = j?.error ? ` - ${j.error}` : "";
-        throw new Error(`HTTP ${res.status}${r}`);
-      }
       setUser({ id: myId, name }); setMeDetail((d) => (d ? { ...d, name } : d));
     } catch (e: any) { setProfileErr(e?.message ?? "Rename failed"); }
   }
@@ -173,12 +165,7 @@ export default function NearbyTables() {
     if (!myId) return;
     try {
       setConfirmBusy(true); setConfirmErr("");
-      const res = await fetch(`${API}/roles/${encodeURIComponent(myId)}`, { method: "DELETE" });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        const r = j?.error ? ` - ${j.error}` : "";
-        throw new Error(`HTTP ${res.status}${r}`);
-      }
+      await apiRequest(`/roles/${encodeURIComponent(myId)}`, { method: "DELETE" });
     } catch (e: any) { setConfirmErr(e?.message ?? "Server error while signing out."); return; }
     finally { setConfirmBusy(false); }
     try { setUser(undefined as any); } catch {}
@@ -208,19 +195,16 @@ export default function NearbyTables() {
       setProfileErr("");
       setConfirmBusy(true);
       setConfirmErr("");
-      const res = await fetch(`${API}/roles/${encodeURIComponent(detail.id)}`, { method: "DELETE" });
-      if (!res.ok && res.status !== 404) {
-        const j = await res.json().catch(() => ({}));
-        const r = j?.error ? ` - ${j.error}` : "";
-        throw new Error(`HTTP ${res.status}${r}`);
+      await apiRequest(`/roles/${encodeURIComponent(detail.id)}`, { method: "DELETE" });
+    } catch (e: unknown) {
+      if (!(e instanceof ApiError && e.status === 404)) {
+        const message = e instanceof Error ? e.message : "Failed to start edit flow. Please try again.";
+        setProfileErr(message);
+        setConfirmErr(message);
+        setProfileLoading(false);
+        setConfirmBusy(false);
+        return;
       }
-    } catch (e: any) {
-      const message = e?.message ?? "Failed to start edit flow. Please try again.";
-      setProfileErr(message);
-      setConfirmErr(message);
-      setProfileLoading(false);
-      setConfirmBusy(false);
-      return;
     }
 
     try { setDraftUser?.({ id: detail.id, name: detail.name, avatar: detail.avatar }); } catch {}
