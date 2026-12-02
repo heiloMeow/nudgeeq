@@ -70,7 +70,7 @@ export default function StatusSelect() {
     let x0 = 0, dx = 0;
     const start = (e: TouchEvent) => { x0 = e.touches[0].clientX; dx = 0; };
     const move  = (e: TouchEvent) => { dx = e.touches[0].clientX - x0; };
-    const end   = () => { if (Math.abs(dx) > 40) (dx < 0 ? nextColor() : prevColor()); };
+    const end   = () => { if (Math.abs(dx) > 40) { if (dx < 0) nextColor(); else prevColor(); } };
     el.addEventListener("touchstart", start, { passive: true });
     el.addEventListener("touchmove",  move,  { passive: true });
     el.addEventListener("touchend",   end);

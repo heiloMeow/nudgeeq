@@ -25,7 +25,7 @@ export default function Finalize() {
   const seatIdStr = state?.seatId ?? "";
   const seatIdNum = Number(seatIdStr || 0);
   const avatarSrc = state?.avatarSrc || "/avatars/white-smile.png"; // fallback avatar
-  const rawSignals = state?.signals ?? [];
+  const rawSignals = useMemo(() => state?.signals ?? [], [state?.signals]);
 
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
@@ -46,11 +46,12 @@ export default function Finalize() {
 
   /** Normalize signals: prefer nx/ny; otherwise convert x/y by stage size. */
   const signals = useMemo<NormalizedSignal[]>(() => {
-    return rawSignals.map((s: any) => {
-      if (typeof s.nx === "number" && typeof s.ny === "number") return s as NormalizedSignal;
-      const nx = (s.x ?? 0) / (stageSize.w || 1);
-      const ny = (s.y ?? 0) / (stageSize.h || 1);
-      return { id: s.id, text: s.text, nx, ny };
+    return rawSignals.map((s) => {
+      if ("nx" in s && "ny" in s && typeof s.nx === "number" && typeof s.ny === "number") return s;
+      const px = s as PixelSignal;
+      const nx = (px.x ?? 0) / (stageSize.w || 1);
+      const ny = (px.y ?? 0) / (stageSize.h || 1);
+      return { id: px.id, text: px.text, nx, ny };
     });
   }, [rawSignals, stageSize]);
 

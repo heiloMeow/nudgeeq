@@ -10,7 +10,9 @@ export function connect(wssUrl: string) {
     try {
       const data = JSON.parse(ev.data);
       listeners.forEach(fn => fn(data));
-    } catch {}
+    } catch {
+      // ignore malformed frames
+    }
   };
   return socket;
 }

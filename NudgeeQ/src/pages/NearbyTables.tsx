@@ -1,5 +1,5 @@
 // src/pages/NearbyTables.tsx
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useApp } from "../app/store";
@@ -38,7 +38,7 @@ export default function NearbyTables() {
   const { state } = useLocation() as { state?: { tableId?: string | number } };
   const app = useApp();
   const { user, setUser, setDraftUser } = app;
-  const { tableId: fromStore } = app.room ?? ({} as any);
+  const { tableId: fromStore } = app.room ?? {};
 
   const currentTableId = String(state?.tableId ?? fromStore ?? "1");
   const myId = user?.id ?? "";
@@ -64,7 +64,7 @@ export default function NearbyTables() {
   const [confirmMode, setConfirmMode] = useState<"admin" | "editFlow" | null>(null);
   const [confirmInput, setConfirmInput] = useState("");
 
-  async function fetchNearbyTables() {
+  const fetchNearbyTables = useCallback(async () => {
     try {
       setError(""); setLoading(true);
       const data = await apiJson<TableData[]>(`/tables?near=${encodeURIComponent(currentTableId)}&limit=5`);
@@ -77,13 +77,13 @@ export default function NearbyTables() {
       });
 
       setTables(normalizeTables(data));
-    } catch (e: any) {
-      setError(e?.message ?? "Load failed");
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Load failed");
     } finally {
       setLoading(false);
     }
-  }
-  useEffect(() => { fetchNearbyTables(); /* eslint-disable-next-line */ }, [currentTableId]);
+  }, [currentTableId]);
+  useEffect(() => { fetchNearbyTables(); }, [fetchNearbyTables]);
 
   // 取我的头像用于头部按钮
   useEffect(() => {
@@ -139,7 +139,7 @@ export default function NearbyTables() {
           seatId: typeof j.seatId === "number" ? j.seatId : Number(j.seatId ?? 0) || undefined,
           signals: Array.isArray(j.signals) ? j.signals : [], createdAt: j.createdAt,
         });
-      } catch (e: any) { setProfileErr(e?.message ?? "Failed to load profile"); }
+      } catch (e: unknown) { setProfileErr(e instanceof Error ? e.message : "Failed to load profile"); }
       finally { setProfileLoading(false); }
     })();
   }
@@ -153,7 +153,7 @@ export default function NearbyTables() {
         body: JSON.stringify({ name }),
       });
       setUser({ id: myId, name }); setMeDetail((d) => (d ? { ...d, name } : d));
-    } catch (e: any) { setProfileErr(e?.message ?? "Rename failed"); }
+    } catch (e: unknown) { setProfileErr(e instanceof Error ? e.message : "Rename failed"); }
   }
   function requestSignOut() {
     setConfirmErr("");
@@ -166,10 +166,10 @@ export default function NearbyTables() {
     try {
       setConfirmBusy(true); setConfirmErr("");
       await apiRequest(`/roles/${encodeURIComponent(myId)}`, { method: "DELETE" });
-    } catch (e: any) { setConfirmErr(e?.message ?? "Server error while signing out."); return; }
+    } catch (e: unknown) { setConfirmErr(e instanceof Error ? e.message : "Server error while signing out."); return; }
     finally { setConfirmBusy(false); }
-    try { setUser(undefined as any); } catch {}
-    try { setDraftUser?.(undefined); } catch {}
+    setUser(undefined);
+    setDraftUser(undefined);
     setProfileOpen(false); setConfirmOpen(false); setConfirmMode(null); setConfirmInput(""); nav("/role", { replace: true });
   }
   function requestStartEditFlow() {
@@ -207,8 +207,8 @@ export default function NearbyTables() {
       }
     }
 
-    try { setDraftUser?.({ id: detail.id, name: detail.name, avatar: detail.avatar }); } catch {}
-    try { setUser(undefined as any); } catch {}
+    setDraftUser({ id: detail.id, name: detail.name, avatar: detail.avatar });
+    setUser(undefined);
 
     setProfileLoading(false);
     setConfirmBusy(false);
@@ -604,7 +604,7 @@ function ProfileModal({
     const v = (nameInput ?? "").trim();
     if (!v || v === detail?.name) { setIsEditing(false); return; }
     try { setSaving(true); setLocalErr(""); await onRename(v); setIsEditing(false); }
-    catch (e: any) { setLocalErr(e?.message ?? "Failed to rename"); }
+    catch (e: unknown) { setLocalErr(e instanceof Error ? e.message : "Failed to rename"); }
     finally { setSaving(false); }
   }
   function onOverlay(e: React.MouseEvent) { if (e.target === e.currentTarget) onClose(); }

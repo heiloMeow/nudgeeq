@@ -4,7 +4,7 @@ import { useApp } from "../../app/store";
 import { apiJson, apiRequest } from "../../lib/api";
 import { useEventStream, type PushMessage } from "./useEventStream";
 import { IncomingModal } from "./IncomingModal";
-import { useToasts } from "./Toasts";
+import { useToasts } from "./useToasts";
 
 const REPLY_SORRY = "Sorry, I can’t help right now.";
 const REPLY_SURE  = "Sure.";
@@ -159,8 +159,8 @@ export default function IncomingRequestGate() {
           apiJson(`/roles/${encodeURIComponent(myRoleId)}/messages/sent?limit=200`),
         ]);
 
-        const recv: AnyMsg[] = asArray(recvJson).map((m: any) => normalizeReceived(m, myRoleId));
-        const sent: AnyMsg[] = asArray(sentJson).map((m: any) => normalizeSent(m, myRoleId));
+        const recv: AnyMsg[] = asArray<RawMsg>(recvJson).map((m) => normalizeReceived(m, myRoleId));
+        const sent: AnyMsg[] = asArray<RawMsg>(sentJson).map((m) => normalizeSent(m, myRoleId));
 
         // 我已回复的请求集合（sent 中的 response 带 inReplyTo）
         const responded = new Set<string>(
@@ -216,8 +216,8 @@ export default function IncomingRequestGate() {
       });
       setQueue((q) => q.slice(1));
       bumpLastSeen(myRoleId, createdAt ?? new Date().toISOString());
-    } catch (e: any) {
-      addToast({ text: e?.message ?? "Failed to send reply.", fromRoleId: myRoleId });
+    } catch (e: unknown) {
+      addToast({ text: e instanceof Error ? e.message : "Failed to send reply.", fromRoleId: myRoleId });
     } finally {
       setSending(false);
     }
@@ -288,47 +288,79 @@ function toPushMessage(m: AnyMsg, me: string): PushMessage {
   };
 }
 
+type RawRef = {
+  id?: unknown;
+  name?: unknown;
+  tableId?: unknown;
+  tableID?: unknown;
+  table?: { id?: unknown };
+  seatId?: unknown;
+  seat?: { id?: unknown };
+};
+
+type RawMsg = {
+  id?: unknown;
+  from?: RawRef | string;
+  to?: RawRef | string;
+  fromRoleId?: unknown;
+  toRoleId?: unknown;
+  fromName?: unknown;
+  tableId?: unknown;
+  table?: { id?: unknown };
+  seatId?: unknown;
+  seat?: { id?: unknown };
+  text?: unknown;
+  createdAt?: unknown;
+  kind?: unknown;
+  inReplyTo?: unknown;
+};
+
 // 服务器可能返回数组，或 {items:[]} / {data:[]}
-function asArray<T = any>(j: any): T[] {
-  if (Array.isArray(j)) return j;
-  if (j && Array.isArray(j.items)) return j.items;
-  if (j && Array.isArray(j.data)) return j.data;
+function asArray<T = unknown>(j: unknown): T[] {
+  if (Array.isArray(j)) return j as T[];
+  if (j && typeof j === "object") {
+    const record = j as { items?: unknown; data?: unknown };
+    if (Array.isArray(record.items)) return record.items as T[];
+    if (Array.isArray(record.data)) return record.data as T[];
+  }
   return [];
 }
 
 // /received -> { id, from:{id,name}, text, createdAt, kind?, inReplyTo? }
-function normalizeReceived(raw: any, me: string): AnyMsg {
+function normalizeReceived(raw: RawMsg, me: string): AnyMsg {
+  const fromObj = raw.from && typeof raw.from === "object" ? raw.from : undefined;
   return {
-    id: String(raw.id),
-    fromRoleId: String(raw.from?.id ?? raw.fromRoleId ?? raw.from ?? ""),
+    id: String(raw.id ?? ""),
+    fromRoleId: String(fromObj?.id ?? raw.fromRoleId ?? (typeof raw.from === "string" ? raw.from : "")),
     toRoleId: me,
     text: String(raw.text ?? ""),
     createdAt: String(raw.createdAt ?? new Date().toISOString()),
     kind: raw.kind === "response" ? "response" : "request",
     inReplyTo: typeof raw.inReplyTo === "string" ? raw.inReplyTo : undefined,
     fromRoleName:
-      typeof raw.from?.name === "string" && raw.from.name.trim()
-        ? raw.from.name
+      typeof fromObj?.name === "string" && fromObj.name.trim()
+        ? fromObj.name
         : typeof raw.fromName === "string" && raw.fromName.trim()
         ? raw.fromName
         : undefined,
     fromTableId: toTableId(
-      raw.from?.tableId ??
+      fromObj?.tableId ??
         raw.tableId ??
-        raw.from?.table?.id ??
-        raw.from?.tableID ??
+        fromObj?.table?.id ??
+        fromObj?.tableID ??
         raw.table?.id
     ),
-    fromSeatId: toSeatId(raw.from?.seatId ?? raw.seatId ?? raw.from?.seat?.id ?? raw.seat?.id),
+    fromSeatId: toSeatId(fromObj?.seatId ?? raw.seatId ?? fromObj?.seat?.id ?? raw.seat?.id),
   };
 }
 
 // /sent -> { id, to:{id,name}, text, createdAt, kind?, inReplyTo? }
-function normalizeSent(raw: any, me: string): AnyMsg {
+function normalizeSent(raw: RawMsg, me: string): AnyMsg {
+  const toObj = raw.to && typeof raw.to === "object" ? raw.to : undefined;
   return {
-    id: String(raw.id),
+    id: String(raw.id ?? ""),
     fromRoleId: me,
-    toRoleId: String(raw.to?.id ?? raw.toRoleId ?? raw.to ?? ""),
+    toRoleId: String(toObj?.id ?? raw.toRoleId ?? (typeof raw.to === "string" ? raw.to : "")),
     text: String(raw.text ?? ""),
     createdAt: String(raw.createdAt ?? new Date().toISOString()),
     kind: raw.kind === "response" ? "response" : "request",

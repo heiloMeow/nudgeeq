@@ -144,8 +144,8 @@ function RolePicker({
         );
         const items = Array.isArray(data) ? data : data.items ?? [];
         if (alive) setList(items.slice(0, 20));
-      } catch (e: any) {
-        if (alive) setErr(e?.message ?? "Failed to fetch");
+      } catch (e: unknown) {
+        if (alive) setErr(e instanceof Error ? e.message : "Failed to fetch");
       } finally {
         if (alive) setLoading(false);
       }

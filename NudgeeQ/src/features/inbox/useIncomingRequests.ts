@@ -32,6 +32,7 @@ export function useIncomingRequests(
   const intervalBase = Math.max(2500, opts.intervalMs ?? 4000);
   const backoffMax = opts.backoffMaxMs ?? 20000;
   const pauseWhenHidden = opts.pauseWhenHidden ?? true;
+  const { onError } = opts;
 
   // 最近一次“已消费到”的游标：`${createdAt}_${id}`
   const lastCursorRef = useRef<string | undefined>(undefined);
@@ -107,10 +108,10 @@ export function useIncomingRequests(
           lastCursorRef.current = data.nextCursor;
         }
         schedule(nextInterval(true));
-      } catch (err) {
+      } catch (err: unknown) {
         // 中止不算错误
-        if ((err as any)?.name === "AbortError") return;
-        opts.onError?.(err);
+        if (err instanceof Error && err.name === "AbortError") return;
+        onError?.(err);
         schedule(nextInterval(false));
       }
     }
@@ -157,5 +158,5 @@ export function useIncomingRequests(
         document.removeEventListener("visibilitychange", onVis);
       }
     };
-  }, [myRoleId, intervalBase, backoffMax, pauseWhenHidden, opts.onError]);
+  }, [myRoleId, intervalBase, backoffMax, pauseWhenHidden, onError]);
 }

@@ -35,8 +35,8 @@ export default function SeatSelect() {
         setErr("");
         const data = await apiJson<{ seats: SeatOcc[] }>(`/tables/${encodeURIComponent(tableId)}`);
         if (!aborted) setSeats(normalizeSeats(data.seats));
-      } catch (e: any) {
-        if (!aborted) setErr(e?.message ?? "Load failed");
+      } catch (e: unknown) {
+        if (!aborted) setErr(e instanceof Error ? e.message : "Load failed");
       }
     })();
     return () => { aborted = true; };

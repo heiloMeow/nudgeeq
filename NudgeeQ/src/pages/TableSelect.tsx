@@ -20,8 +20,8 @@ export default function TableSelect() {
       const data = await apiJson<TableBrief[]>("/tables?limit=60");
       const list = data.map(d => ({ id: d.id }));
       setTables(list);
-    } catch (e: any) {
-      setErr(e?.message ?? "Load failed");
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Load failed");
     } finally {
       setLoading(false);
     }

@@ -91,10 +91,12 @@ export default function ContactCompose() {
           setPeer(info);
           try {
             localStorage.setItem("lastPeerId", info.id);
-          } catch {}
+          } catch {
+            // ignore storage errors
+          }
         }
-      } catch (e: any) {
-        if (!stop) setErrPeer(e?.message ?? "Failed to load");
+      } catch (e: unknown) {
+        if (!stop) setErrPeer(e instanceof Error ? e.message : "Failed to load");
       } finally {
         if (!stop) setLoadingPeer(false);
       }
@@ -123,29 +125,35 @@ export default function ContactCompose() {
       ]);
 
       // 兼容 {items:[...]} / {data:[...]} / 直接数组
-      const sentRaw = asArray<any>(sentJson);
-      const recvRaw = asArray<any>(recvJson);
+      const sentRaw = asArray<RawMsg>(sentJson);
+      const recvRaw = asArray<RawMsg>(recvJson);
 
       // 兼容 “嵌套 from/to 对象” 的返回
-      const normalizeSent = (m: any): Msg => ({
-        id: String(m.id),
-        fromRoleId: myId,
-        toRoleId: String(m.to?.id ?? m.toRoleId ?? m.to ?? ""),
-        text: String(m.text ?? ""),
-        createdAt: String(m.createdAt ?? new Date().toISOString()),
-        kind: m?.kind === "response" ? "response" : ("request" as const),
-        inReplyTo: typeof m.inReplyTo === "string" ? m.inReplyTo : undefined,
-      });
+      const normalizeSent = (m: RawMsg): Msg => {
+        const toObj = m.to && typeof m.to === "object" ? m.to : undefined;
+        return {
+          id: String(m.id ?? ""),
+          fromRoleId: myId,
+          toRoleId: String(toObj?.id ?? m.toRoleId ?? (typeof m.to === "string" ? m.to : "")),
+          text: String(m.text ?? ""),
+          createdAt: String(m.createdAt ?? new Date().toISOString()),
+          kind: m?.kind === "response" ? "response" : ("request" as const),
+          inReplyTo: typeof m.inReplyTo === "string" ? m.inReplyTo : undefined,
+        };
+      };
 
-      const normalizeRecv = (m: any): Msg => ({
-        id: String(m.id),
-        fromRoleId: String(m.from?.id ?? m.fromRoleId ?? m.from ?? ""),
-        toRoleId: myId,
-        text: String(m.text ?? ""),
-        createdAt: String(m.createdAt ?? new Date().toISOString()),
-        kind: m?.kind === "response" ? "response" : ("request" as const),
-        inReplyTo: typeof m.inReplyTo === "string" ? m.inReplyTo : undefined,
-      });
+      const normalizeRecv = (m: RawMsg): Msg => {
+        const fromObj = m.from && typeof m.from === "object" ? m.from : undefined;
+        return {
+          id: String(m.id ?? ""),
+          fromRoleId: String(fromObj?.id ?? m.fromRoleId ?? (typeof m.from === "string" ? m.from : "")),
+          toRoleId: myId,
+          text: String(m.text ?? ""),
+          createdAt: String(m.createdAt ?? new Date().toISOString()),
+          kind: m?.kind === "response" ? "response" : ("request" as const),
+          inReplyTo: typeof m.inReplyTo === "string" ? m.inReplyTo : undefined,
+        };
+      };
 
       const sent: Msg[] = sentRaw.map(normalizeSent);
       const recv: Msg[] = recvRaw.map(normalizeRecv);
@@ -163,8 +171,8 @@ export default function ContactCompose() {
       );
 
       setMsgs(dedupeById(all));
-    } catch (e: any) {
-      setErrMsgs(e?.message ?? "Failed to load messages");
+    } catch (e: unknown) {
+      setErrMsgs(e instanceof Error ? e.message : "Failed to load messages");
     } finally {
       setLoadingMsgs(false);
     }
@@ -261,9 +269,9 @@ export default function ContactCompose() {
         )
       );
       setInput("");
-    } catch (e: any) {
+    } catch (e: unknown) {
       // 不用 alert，直接展示在右侧卡片顶部
-      setErrMsgs(e?.message ?? "Send failed");
+      setErrMsgs(e instanceof Error ? e.message : "Send failed");
     } finally {
       setSending(false);
     }
@@ -469,11 +477,26 @@ function dedupeById(list: Msg[]): Msg[] {
   return out;
 }
 
+type RawMsg = {
+  id?: unknown;
+  from?: { id?: unknown } | string;
+  to?: { id?: unknown } | string;
+  fromRoleId?: unknown;
+  toRoleId?: unknown;
+  text?: unknown;
+  createdAt?: unknown;
+  kind?: unknown;
+  inReplyTo?: unknown;
+};
+
 // unwrap server responses that may be array or {items:[]} / {data:[]}
-function asArray<T = any>(j: any): T[] {
-  if (Array.isArray(j)) return j;
-  if (j && Array.isArray(j.items)) return j.items;
-  if (j && Array.isArray(j.data)) return j.data;
+function asArray<T = unknown>(j: unknown): T[] {
+  if (Array.isArray(j)) return j as T[];
+  if (j && typeof j === "object") {
+    const record = j as { items?: unknown; data?: unknown };
+    if (Array.isArray(record.items)) return record.items as T[];
+    if (Array.isArray(record.data)) return record.data as T[];
+  }
   return [];
 }
 

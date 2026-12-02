@@ -21,7 +21,7 @@ interface State {
   seatId?: SeatId;                  // 兼容老代码用的 seatId
   messages: Message[];
 
-  setUser: (u: User) => void;
+  setUser: (u: User | undefined) => void;
   setRoom: (r: RoomState | undefined) => void;
 
   joinSeatLocal: (seatId: SeatId) => void;
